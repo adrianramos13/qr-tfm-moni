@@ -4,17 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Patrimonio de Alcalá de Henares</title>
+<link rel="stylesheet" href="vendor/swiper-bundle.min.css">
 <style>
   * { box-sizing: border-box; margin: 0; }
   html, body { height: 100%; overflow: hidden; background: #fff; color: #000; }
   body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
 
-  /* Deslizar = scroll horizontal nativo con snap: funciona igual en iOS, Android y trackpad */
-  .track { display: flex; height: 100%; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory;
-           overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-  .track::-webkit-scrollbar { display: none; }
-  .track.dragging { scroll-snap-type: none; cursor: grabbing; user-select: none; }
-  .slide { flex: 0 0 100%; height: 100%; overflow-y: auto; scroll-snap-align: start; scroll-snap-stop: always; }
+  .swiper { height: 100%; }
+  .swiper-slide { height: 100%; overflow-y: auto; overscroll-behavior: contain; }
   .inner { max-width: 560px; margin: 0 auto; padding: 32px 20px 48px; }
 
   /* Portada */
@@ -39,18 +36,14 @@
 </style>
 </head>
 <body>
-<div class="track" id="track"></div>
+<div class="swiper"><div class="swiper-wrapper" id="track"></div></div>
 
 <script src="fichas.js"></script>
+<script src="vendor/swiper-bundle.min.js"></script>
 <script>
   const FICHAS = window.FICHAS;
-  const TOTAL = FICHAS.length + 1; // 0 = portada
-  const SWIPE_PX = 50;
-  const SETTLE_MS = 120; // espera tras el último evento de scroll para dar el gesto por terminado
   const track = document.getElementById('track');
-  let index = 0;
 
-  const mod = n => ((n % TOTAL) + TOTAL) % TOTAL;
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -76,6 +69,7 @@
       const img = el('img');
       img.src = f.imagen;
       img.alt = f.nombre;
+      img.loading = 'lazy'; // solo se descargan las fotos de las fichas cercanas
       img.draggable = false;
       photo.append(img);
     } else {
@@ -89,60 +83,24 @@
     return inner;
   }
 
-  function slide(n) {
-    const s = el('section', 'slide');
-    s.append(n === 0 ? renderCover() : renderFicha(FICHAS[n - 1]));
+  function slide(content) {
+    const s = el('section', 'swiper-slide');
+    s.append(content);
     return s;
   }
 
-  // Solo existen 3 diapositivas (anterior, actual, siguiente) y se mira siempre la del centro.
-  // Cuando el scroll se para en una lateral, se avanza el índice y se vuelve al centro: bucle infinito sin saltos.
-  const width = () => track.clientWidth;
-  function render() {
-    track.replaceChildren(slide(mod(index - 1)), slide(index), slide(mod(index + 1)));
-    track.scrollLeft = width();
-  }
+  track.append(slide(renderCover()), ...FICHAS.map(f => slide(renderFicha(f))));
 
-  let settleTimer = null;
-  function settle() {
-    if (drag) return;
-    track.classList.remove('dragging');
-    const pos = Math.round(track.scrollLeft / width()); // 0 anterior, 1 actual, 2 siguiente
-    if (pos === 1) return;
-    index = mod(index + pos - 1);
-    render();
-  }
-  track.addEventListener('scroll', () => { clearTimeout(settleTimer); settleTimer = setTimeout(settle, SETTLE_MS); }, { passive: true });
-
-  const go = dir => track.scrollTo({ left: width() * (1 + dir), behavior: 'smooth' });
-
-  // Arrastrar con el ratón (en táctil y trackpad lo hace el navegador solo).
-  // El snap queda desactivado hasta settle(): si se reactiva al soltar, corta la animación de go().
-  let drag = null;
-  track.addEventListener('pointerdown', e => {
-    if (e.pointerType !== 'mouse' || e.button !== 0) return;
-    e.preventDefault(); // evita seleccionar texto al arrastrar
-    drag = { x: e.clientX, left: track.scrollLeft };
-    track.classList.add('dragging');
+  // Swiper (vendor/, MIT): cada gesto cuenta aunque el anterior siga animándose; bucle, ratón y teclado incluidos.
+  window.swiper = new Swiper('.swiper', {
+    loop: true,
+    speed: 300,
+    threshold: 5,           // px antes de considerar que el dedo arrastra
+    longSwipesRatio: 0.25,  // basta con arrastrar 1/4 de pantalla
+    resistanceRatio: 0,
+    grabCursor: true,
+    keyboard: { enabled: true },
   });
-  window.addEventListener('pointermove', e => {
-    if (drag) track.scrollLeft = drag.left - (e.clientX - drag.x);
-  });
-  window.addEventListener('pointerup', e => {
-    if (!drag) return;
-    const dx = e.clientX - drag.x;
-    drag = null;
-    if (track.scrollLeft === width()) track.classList.remove('dragging'); // clic sin mover: no habrá scroll
-    go(dx < -SWIPE_PX ? 1 : dx > SWIPE_PX ? -1 : 0);
-  });
-
-  document.addEventListener('keydown', e => {
-    if (e.key === 'ArrowRight') go(1);
-    if (e.key === 'ArrowLeft') go(-1);
-  });
-  window.addEventListener('resize', () => { track.scrollLeft = width(); });
-
-  render();
 </script>
 </body>
 </html>
