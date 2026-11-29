@@ -9,11 +9,12 @@
   html, body { height: 100%; overflow: hidden; background: #fff; color: #000; }
   body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
 
-  .viewport { height: 100%; overflow: hidden; }
-  .track { display: flex; height: 100%; width: 100%; transform: translateX(-100%); touch-action: pan-y; user-select: none; }
-  .track.anim { transition: transform .3s ease-out; }
-  /* pan-y aquí y no solo en .track: cada .slide hace scroll y el navegador solo mira su touch-action */
-  .slide { flex: 0 0 100%; height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+  /* Deslizar = scroll horizontal nativo con snap: funciona igual en iOS, Android y trackpad */
+  .track { display: flex; height: 100%; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory;
+           overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .track::-webkit-scrollbar { display: none; }
+  .track.dragging { scroll-snap-type: none; cursor: grabbing; user-select: none; }
+  .slide { flex: 0 0 100%; height: 100%; overflow-y: auto; scroll-snap-align: start; scroll-snap-stop: always; }
   .inner { max-width: 560px; margin: 0 auto; padding: 32px 20px 48px; }
 
   /* Portada */
@@ -38,16 +39,16 @@
 </style>
 </head>
 <body>
-<div class="viewport"><div class="track" id="track"></div></div>
+<div class="track" id="track"></div>
 
 <script src="fichas.js"></script>
 <script>
   const FICHAS = window.FICHAS;
   const TOTAL = FICHAS.length + 1; // 0 = portada
   const SWIPE_PX = 50;
+  const SETTLE_MS = 120; // espera tras el último evento de scroll para dar el gesto por terminado
   const track = document.getElementById('track');
   let index = 0;
-  let busy = false;
 
   const mod = n => ((n % TOTAL) + TOTAL) % TOTAL;
   const el = (tag, cls, text) => {
@@ -94,48 +95,52 @@
     return s;
   }
 
-  // Solo existen 3 diapositivas (anterior, actual, siguiente): el bucle infinito sale gratis con mod().
+  // Solo existen 3 diapositivas (anterior, actual, siguiente) y se mira siempre la del centro.
+  // Cuando el scroll se para en una lateral, se avanza el índice y se vuelve al centro: bucle infinito sin saltos.
+  const width = () => track.clientWidth;
   function render() {
-    track.classList.remove('anim');
-    track.style.transform = 'translateX(-100%)';
     track.replaceChildren(slide(mod(index - 1)), slide(index), slide(mod(index + 1)));
+    track.scrollLeft = width();
   }
 
-  function go(dir) { // +1 siguiente, -1 anterior, 0 volver a su sitio
-    track.classList.add('anim');
-    track.style.transform = `translateX(${-100 - dir * 100}%)`;
-    if (!dir) return;
-    busy = true;
-    track.addEventListener('transitionend', () => { index = mod(index + dir); render(); busy = false; }, { once: true });
+  let settleTimer = null;
+  function settle() {
+    if (drag) return;
+    track.classList.remove('dragging');
+    const pos = Math.round(track.scrollLeft / width()); // 0 anterior, 1 actual, 2 siguiente
+    if (pos === 1) return;
+    index = mod(index + pos - 1);
+    render();
   }
+  track.addEventListener('scroll', () => { clearTimeout(settleTimer); settleTimer = setTimeout(settle, SETTLE_MS); }, { passive: true });
 
-  let start = null, dx = 0, horizontal = null;
+  const go = dir => track.scrollTo({ left: width() * (1 + dir), behavior: 'smooth' });
+
+  // Arrastrar con el ratón (en táctil y trackpad lo hace el navegador solo).
+  // El snap queda desactivado hasta settle(): si se reactiva al soltar, corta la animación de go().
+  let drag = null;
   track.addEventListener('pointerdown', e => {
-    if (busy || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    start = { x: e.clientX, y: e.clientY }; dx = 0; horizontal = null;
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    e.preventDefault(); // evita seleccionar texto al arrastrar
+    drag = { x: e.clientX, left: track.scrollLeft };
+    track.classList.add('dragging');
   });
-  track.addEventListener('pointermove', e => {
-    if (!start) return;
-    const mx = e.clientX - start.x, my = e.clientY - start.y;
-    if (horizontal === null && Math.hypot(mx, my) > 8) horizontal = Math.abs(mx) > Math.abs(my);
-    if (!horizontal) return;
-    dx = mx;
-    track.classList.remove('anim');
-    track.style.transform = `translateX(calc(-100% + ${dx}px))`;
+  window.addEventListener('pointermove', e => {
+    if (drag) track.scrollLeft = drag.left - (e.clientX - drag.x);
   });
-  const end = () => {
-    if (!start) return;
-    start = null;
-    if (horizontal) go(dx < -SWIPE_PX ? 1 : dx > SWIPE_PX ? -1 : 0);
-  };
-  track.addEventListener('pointerup', end);
-  track.addEventListener('pointercancel', end);
-  track.addEventListener('pointerleave', end);
+  window.addEventListener('pointerup', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    drag = null;
+    if (track.scrollLeft === width()) track.classList.remove('dragging'); // clic sin mover: no habrá scroll
+    go(dx < -SWIPE_PX ? 1 : dx > SWIPE_PX ? -1 : 0);
+  });
+
   document.addEventListener('keydown', e => {
-    if (busy) return;
     if (e.key === 'ArrowRight') go(1);
     if (e.key === 'ArrowLeft') go(-1);
   });
+  window.addEventListener('resize', () => { track.scrollLeft = width(); });
 
   render();
 </script>
