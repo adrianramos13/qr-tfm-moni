@@ -12,7 +12,8 @@
   .viewport { height: 100%; overflow: hidden; }
   .track { display: flex; height: 100%; width: 100%; transform: translateX(-100%); touch-action: pan-y; user-select: none; }
   .track.anim { transition: transform .3s ease-out; }
-  .slide { flex: 0 0 100%; height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  /* pan-y aquí y no solo en .track: cada .slide hace scroll y el navegador solo mira su touch-action */
+  .slide { flex: 0 0 100%; height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
   .inner { max-width: 560px; margin: 0 auto; padding: 32px 20px 48px; }
 
   /* Portada */
